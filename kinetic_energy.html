@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Physics Drive</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: #f8fafc; }
+        canvas { display: block; }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+<body class="text-slate-800 font-sans">
+
+    <!-- Simplified Control Panel -->
+    <div class="fixed top-6 left-6 z-10 space-y-4 pointer-events-none">
+        <div class="glass-panel p-6 rounded-2xl pointer-events-auto shadow-xl w-80">
+            <div class="space-y-4">
+                <div class="flex items-center gap-4">
+                    <label class="text-xs font-bold w-16 shrink-0">mass (m)</label>
+                    <input type="range" id="massRange" min="500" max="5000" step="100" value="2000" class="w-full accent-blue-600">
+                    <span id="massLabel" class="text-xs font-mono font-bold w-12 text-right">2000</span>
+                </div>
+
+                <div class="flex items-center gap-4">
+                    <label class="text-xs font-bold w-16 shrink-0">velocity (v)</label>
+                    <input type="range" id="speedRange" min="5" max="40" step="1" value="20" class="w-full accent-indigo-600">
+                    <span id="speedLabel" class="text-xs font-mono font-bold w-12 text-right">20</span>
+                </div>
+            </div>
+
+            <div class="mt-6 pt-4 border-t border-slate-200">
+                <div class="flex justify-between mb-2">
+                    <span class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Petrol</span>
+                    <span id="fuelText" class="text-xs font-mono font-bold">100.0%</span>
+                </div>
+                <div class="w-full h-3 bg-slate-200 rounded-full overflow-hidden border border-slate-300">
+                    <div id="fuelBar" class="h-full bg-emerald-500 transition-all duration-75 w-full"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Feedback Message -->
+    <div id="statusMsg" class="fixed inset-0 flex items-center justify-center z-50 pointer-events-none opacity-0 transition-opacity duration-300">
+        <div class="glass-panel px-12 py-8 rounded-3xl border-2 border-white shadow-2xl">
+            <h2 id="msgText" class="text-5xl font-black italic tracking-tighter uppercase"></h2>
+            <p class="text-center text-slate-500 mt-2 font-bold uppercase tracking-widest text-xs">Press 'R' to reload</p>
+        </div>
+    </div>
+
+    <canvas id="stage"></canvas>
+
+    <script>
+        const canvas = document.getElementById('stage');
+        const ctx = canvas.getContext('2d');
+        const massRange = document.getElementById('massRange');
+        const speedRange = document.getElementById('speedRange');
+        const massLabel = document.getElementById('massLabel');
+        const speedLabel = document.getElementById('speedLabel');
+        const fuelBar = document.getElementById('fuelBar');
+        const fuelText = document.getElementById('fuelText');
+        const statusMsg = document.getElementById('statusMsg');
+        const msgText = document.getElementById('msgText');
+
+        let width, height;
+        let car, keys = {}, fuel, maxFuel = 1000000;
+        let finishX;
+        let isGameOver = false;
+
+        let config = {
+            mass: 2000,
+            maxSpeed: 20
+        };
+
+        class Car {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = 40; 
+                this.y = height / 2;
+                this.angle = 0;
+                this.speed = 0;
+                this.width = 32;
+                this.height = 56;
+                this.turnSpeed = 0.06;
+            }
+
+            update() {
+                if (isGameOver) return;
+
+                // Constant Speed Logic
+                if (keys['ArrowUp'] && fuel > 0) {
+                    this.speed = config.maxSpeed;
+                } else if (keys['ArrowDown']) {
+                    this.speed = -config.maxSpeed / 2;
+                } else {
+                    this.speed = 0;
+                }
+
+                if (this.speed !== 0) {
+                    if (keys['ArrowLeft']) this.angle -= this.turnSpeed;
+                    if (keys['ArrowRight']) this.angle += this.turnSpeed;
+                }
+
+                this.x += Math.cos(this.angle) * this.speed;
+                this.y += Math.sin(this.angle) * this.speed;
+
+                // Petrol consumption rate proportional to Mass * Velocity^2
+                if (this.speed !== 0) {
+                    // 1/2 * m * v^2
+                    const energy = 0.5 * config.mass * Math.pow(this.speed, 2);
+                    // Higher multiplier for faster drain
+                    fuel -= energy * 0.04; 
+                }
+
+                if (fuel <= 0) {
+                    fuel = 0;
+                    this.speed = 0;
+                    if (!isGameOver) endGame("Empty Tank", "text-red-600");
+                }
+
+                if (this.x > finishX && !isGameOver) {
+                    endGame("Goal Reached", "text-blue-600");
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+                ctx.fillStyle = 'rgba(0,0,0,0.1)';
+                ctx.fillRect(-this.height/2 + 3, -this.width/2 + 3, this.height, this.width);
+                ctx.fillStyle = fuel > 0 ? '#2563eb' : '#94a3b8';
+                ctx.beginPath();
+                ctx.roundRect(-this.height/2, -this.width/2, this.height, this.width, 4);
+                ctx.fill();
+                ctx.fillStyle = 'rgba(255,255,255,0.4)';
+                ctx.fillRect(8, -this.width/2 + 4, 8, this.width - 8);
+                ctx.fillStyle = this.speed < 0 ? '#ef4444' : '#991b1b';
+                ctx.fillRect(-this.height/2, -this.width/2 + 4, 3, 6);
+                ctx.fillRect(-this.height/2, this.width/2 - 10, 3, 6);
+                ctx.restore();
+            }
+        }
+
+        function endGame(text, colorClass) {
+            isGameOver = true;
+            statusMsg.classList.remove('opacity-0');
+            msgText.innerText = text;
+            msgText.className = `text-5xl font-black italic tracking-tighter uppercase ${colorClass}`;
+        }
+
+        function resetGame() {
+            isGameOver = false;
+            fuel = maxFuel;
+            car.reset();
+            statusMsg.classList.add('opacity-0');
+        }
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            finishX = width - 150;
+        }
+
+        function drawTrack() {
+            ctx.fillStyle = '#f1f5f9';
+            ctx.fillRect(0, 0, width, height);
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 1;
+            for(let i=0; i<width; i+=80) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, height); ctx.stroke();
+            }
+            for(let j=0; j<height; j+=80) {
+                ctx.beginPath(); ctx.moveTo(0, j); ctx.lineTo(width, j); ctx.stroke();
+            }
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(finishX, 0, 60, height);
+            ctx.fillStyle = '#fff';
+            const size = 20;
+            for(let y=0; y<height; y+=size*2) {
+                ctx.fillRect(finishX, y, size, size);
+                ctx.fillRect(finishX + size, y + size, size, size);
+                ctx.fillRect(finishX + size*2, y, size, size);
+            }
+            ctx.strokeStyle = '#2563eb';
+            ctx.setLineDash([15, 10]);
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(100, 0); ctx.lineTo(100, height);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        function loop() {
+            drawTrack();
+            car.update();
+            car.draw();
+            const fuelPct = (fuel / maxFuel) * 100;
+            fuelBar.style.width = `${fuelPct}%`;
+            fuelText.innerText = `${Math.max(0, fuelPct).toFixed(1)}%`;
+            if (fuelPct < 20) fuelBar.style.background = "#ef4444";
+            else if (fuelPct < 50) fuelBar.style.background = "#f59e0b";
+            else fuelBar.style.background = "#10b981";
+            requestAnimationFrame(loop);
+        }
+
+        window.addEventListener('keydown', e => {
+            keys[e.key] = true;
+            if (e.key.toLowerCase() === 'r') resetGame();
+        });
+        window.addEventListener('keyup', e => keys[e.key] = false);
+        window.addEventListener('resize', resize);
+        
+        massRange.addEventListener('input', e => {
+            config.mass = parseInt(e.target.value);
+            massLabel.innerText = config.mass;
+        });
+        speedRange.addEventListener('input', e => {
+            config.maxSpeed = parseInt(e.target.value);
+            speedLabel.innerText = config.maxSpeed;
+        });
+
+        resize();
+        car = new Car();
+        fuel = maxFuel;
+        loop();
+    </script>
+</body>
+</html>
